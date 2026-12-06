@@ -59,7 +59,7 @@ function money(n: number) { return new Intl.NumberFormat("en-FI", { style: "curr
 
 export default function RoomieDashboard() {
   const [active, setActive] = useState("overview");
-  const [members] = useState(initialMembers);
+  const [members, setMembers] = useState(initialMembers);
   const [tasks, setTasks] = useState(initialTasks);
   const [expenses, setExpenses] = useState(initialExpenses);
   const [modal, setModal] = useState<"task" | "expense" | null>(null);
@@ -67,9 +67,7 @@ export default function RoomieDashboard() {
   const [taskCategory, setTaskCategory] = useState("Cleaning");
   const [taskEffort, setTaskEffort] = useState("2");
   const [expenseTitle, setExpenseTitle] = useState("");
-  const [expenseName, setExpenseName] = useState("");
-  const [expenseAmount, setExpenseAmount] = useState("");
-  const [beneficiaries, setBeneficiaries] = useState<string[]>(members.map(m => m.id));
+  const [expenseItems, setExpenseItems] = useState<{ id: number; name: string; amount: string; beneficiaries: string[] }[]>([{ id: 1, name: "", amount: "", beneficiaries: members.map(m => m.id) }]);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
 
@@ -88,8 +86,12 @@ export default function RoomieDashboard() {
     notify("Task claimed. It’s yours to complete.");
   }
   function completeTask(id: number) {
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, status: "done", assignee: t.assignee || "ritesh" } : t));
-    notify("Completion recorded. Verification is pending in this demo.");
+    const task = tasks.find(t => t.id === id);
+    if (!task || task.status === "done") return;
+    const recipient = task.assignee || "ritesh";
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, status: "done", assignee: recipient } : t));
+    setMembers(prev => prev.map(m => m.id === recipient ? { ...m, xp: m.xp + task.xp } : m));
+    notify("Task completed. Demo XP has been added to the contributor.");
   }
   function voteTask(id: number) {
     setTasks(prev => prev.map(t => {
@@ -109,10 +111,11 @@ export default function RoomieDashboard() {
     setTaskTitle(""); setModal(null); notify("Task proposal submitted for household voting.");
   }
   function addExpense() {
-    const amount = Number(expenseAmount);
-    if (!expenseTitle.trim() || !expenseName.trim() || !amount || amount <= 0 || beneficiaries.length === 0) return;
-    setExpenses(prev => [{ id: Date.now(), title: expenseTitle.trim(), paidBy: "ritesh", date: "Dec 06", items: [{ id: Date.now() + 1, name: expenseName.trim(), amount, beneficiaries }] }, ...prev]);
-    setExpenseTitle(""); setExpenseName(""); setExpenseAmount(""); setBeneficiaries(members.map(m => m.id)); setModal(null); notify("Expense added to the household ledger.");
+    const validItems = expenseItems.filter(item => item.name.trim() && Number(item.amount) > 0 && item.beneficiaries.length > 0);
+    if (!expenseTitle.trim() || validItems.length !== expenseItems.length || validItems.length === 0) return;
+    const receiptId = Date.now();
+    setExpenses(prev => [{ id: receiptId, title: expenseTitle.trim(), paidBy: "ritesh", date: "Dec 06", items: validItems.map((item, index) => ({ id: receiptId + index + 1, name: item.name.trim(), amount: Number(item.amount), beneficiaries: item.beneficiaries })) }, ...prev]);
+    setExpenseTitle(""); setExpenseItems([{ id: Date.now(), name: "", amount: "", beneficiaries: members.map(m => m.id) }]); setModal(null); notify("Receipt and all item-level splits added to the ledger.");
   }
 
   return (
@@ -168,13 +171,21 @@ export default function RoomieDashboard() {
       </div></div>}
 
       {modal === "expense" && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}><div className="modal-card">
-        <div className="mb-5 flex items-start justify-between"><div><div className="eyebrow">Household ledger</div><h2 className="mt-1 text-xl font-extrabold">Add an expense</h2><p className="mt-1 text-xs text-[#8a8f9b]">Record one item and choose who benefited.</p></div><button onClick={() => setModal(null)} className="rounded-full bg-[#f5f5f8] p-2"><X size={16}/></button></div>
+        <div className="mb-5 flex items-start justify-between"><div><div className="eyebrow">Household ledger</div><h2 className="mt-1 text-xl font-extrabold">Add a shopping receipt</h2><p className="mt-1 text-xs text-[#8a8f9b]">Add each item separately and choose who benefited from it.</p></div><button onClick={() => setModal(null)} className="rounded-full bg-[#f5f5f8] p-2"><X size={16}/></button></div>
         <form onSubmit={e => { e.preventDefault(); addExpense(); }} className="space-y-4">
-          <label className="block text-xs font-bold text-[#535967]">Purchase / receipt name<input className="input mt-2" value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="e.g. Supermarket run" required/></label>
-          <div className="grid grid-cols-2 gap-3"><label className="text-xs font-bold text-[#535967]">Item<input className="input mt-2" value={expenseName} onChange={e => setExpenseName(e.target.value)} placeholder="e.g. Milk" required/></label><label className="text-xs font-bold text-[#535967]">Price (€)<input className="input mt-2" type="number" min="0.01" step="0.01" value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="0.00" required/></label></div>
-          <div><div className="mb-2 text-xs font-bold text-[#535967]">Who is this item for?</div><div className="grid grid-cols-2 gap-2">{members.map(m => <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#eceef2] p-2.5 text-xs"><input type="checkbox" checked={beneficiaries.includes(m.id)} onChange={e => setBeneficiaries(prev => e.target.checked ? [...prev, m.id] : prev.filter(id => id !== m.id))} className="accent-violet-600"/><Avatar member={m} size="sm"/>{m.name}</label>)}</div></div>
-          <div className="rounded-xl bg-[#f7f7fa] p-3 text-xs text-[#777d89]">Your item will be split equally across {beneficiaries.length} selected {beneficiaries.length === 1 ? "person" : "people"}: <strong className="text-[#343946]">{expenseAmount && beneficiaries.length ? money(Number(expenseAmount) / beneficiaries.length) : "—"} each</strong>. You are recorded as the payer.</div>
-          <button className="btn-primary w-full" type="submit" disabled={!beneficiaries.length}>Add to monthly ledger</button>
+          <label className="block text-xs font-bold text-[#535967]">Receipt / purchase name<input className="input mt-2" value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="e.g. Sunday supermarket run" required/></label>
+          <div className="space-y-3">
+            {expenseItems.map((item,index)=><div key={item.id} className="rounded-xl border border-[#eceef2] p-3">
+              <div className="mb-3 flex items-center justify-between"><span className="text-[11px] font-extrabold text-[#626875]">ITEM {index+1}</span>{expenseItems.length>1&&<button type="button" onClick={()=>setExpenseItems(prev=>prev.filter(x=>x.id!==item.id))} className="text-[10px] font-semibold text-[#c16d67]">Remove</button>}</div>
+              <div className="grid grid-cols-[1fr_105px] gap-2"><label className="text-[10px] font-bold text-[#737987]">Item name<input className="input mt-1.5" value={item.name} onChange={e=>setExpenseItems(prev=>prev.map(x=>x.id===item.id?{...x,name:e.target.value}:x))} placeholder="Milk, rice, shampoo..." required/></label><label className="text-[10px] font-bold text-[#737987]">Price (€)<input className="input mt-1.5" type="number" min="0.01" step="0.01" value={item.amount} onChange={e=>setExpenseItems(prev=>prev.map(x=>x.id===item.id?{...x,amount:e.target.value}:x))} placeholder="0.00" required/></label></div>
+              <div className="mt-3"><div className="mb-2 text-[10px] font-bold text-[#737987]">Who is this item for?</div><div className="grid grid-cols-2 gap-2">{members.map(m=><label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-[#fafafd] p-2 text-[10px]"><input type="checkbox" checked={item.beneficiaries.includes(m.id)} onChange={e=>setExpenseItems(prev=>prev.map(x=>x.id===item.id?{...x,beneficiaries:e.target.checked?[...x.beneficiaries,m.id]:x.beneficiaries.filter(id=>id!==m.id)}:x))} className="accent-violet-600"/><Avatar member={m} size="sm"/>{m.name}</label>)}</div></div>
+              <div className="mt-2 text-right text-[10px] text-[#858b97]">{item.beneficiaries.length?money((Number(item.amount)||0)/item.beneficiaries.length)+" per person":"Select at least one beneficiary"}</div>
+            </div>)}
+          </div>
+          <button type="button" onClick={()=>setExpenseItems(prev=>[...prev,{id:Date.now(),name:"",amount:"",beneficiaries:members.map(m=>m.id)}])} className="btn-secondary w-full"><Plus size={13} className="mr-1 inline"/> Add another item</button>
+          <div className="flex items-center justify-between rounded-xl bg-[#f7f7fa] p-3"><span className="text-xs font-bold text-[#626875]">Receipt total</span><strong className="text-sm">{money(expenseItems.reduce((sum,item)=>sum+(Number(item.amount)||0),0))}</strong></div>
+          <p className="text-[10px] leading-relaxed text-[#999eaa]">You are recorded as the payer. Each item's cost is split only among its selected beneficiaries. This ledger has no connection to XP or rankings.</p>
+          <button className="btn-primary w-full" type="submit" disabled={expenseItems.some(item=>!item.name.trim()||Number(item.amount)<=0||item.beneficiaries.length===0)||!expenseTitle.trim()}>Add receipt to monthly ledger</button>
         </form>
       </div></div>}
       {toast && <div className="fixed bottom-24 right-6 z-[80] flex items-center gap-2 rounded-xl bg-[#252633] px-4 py-3 text-xs font-semibold text-white shadow-xl sm:bottom-6"><CheckCircle2 size={16} className="text-[#8fe0b3]"/>{toast}</div>}
