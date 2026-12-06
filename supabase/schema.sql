@@ -238,8 +238,6 @@ create policy "Authenticated users can create households" on public.households f
 with check (created_by = auth.uid());
 create policy "Members can view household membership" on public.household_members for select to authenticated
 using (public.is_household_member(household_id));
-create policy "Users can join as themselves" on public.household_members for insert to authenticated
-with check (user_id = auth.uid());
 
 create policy "Members can view proposals" on public.task_proposals for select to authenticated
 using (public.is_household_member(household_id));
@@ -254,12 +252,8 @@ using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 create policy "Members can view tasks" on public.tasks for select to authenticated
 using (public.is_household_member(household_id));
-create policy "Members can create tasks" on public.tasks for insert to authenticated
-with check (public.is_household_member(household_id));
 create policy "Members can view assignments" on public.task_assignments for select to authenticated
 using (exists (select 1 from public.tasks t where t.id = task_id and public.is_household_member(t.household_id)));
-create policy "Members can create assignments" on public.task_assignments for insert to authenticated
-with check (exists (select 1 from public.tasks t where t.id = task_id and public.is_household_member(t.household_id)));
 create policy "Members can view task checklists" on public.task_checklist_items for select to authenticated
 using (exists (select 1 from public.tasks t where t.id = task_id and public.is_household_member(t.household_id)));
 create policy "Members can view checklist progress" on public.task_checklist_progress for select to authenticated
@@ -303,5 +297,8 @@ using (public.is_household_member(household_id));
 create policy "Members can propose settlements" on public.settlements for insert to authenticated
 with check (public.is_household_member(household_id) and payer_id=auth.uid());
 
--- Note: production writes that change proposal/task status, issue XP, close periods or confirm
--- settlements should be implemented as transactional RPCs with explicit majority checks.
+-- Security boundary: there is intentionally no direct authenticated INSERT policy for household
+-- membership, task instances, task assignments or XP transactions. Implement invitation acceptance,
+-- household onboarding, majority-based task activation, fair assignment and XP issuance as narrowly
+-- scoped SECURITY DEFINER RPCs. Do not add broad client-side INSERT/UPDATE policies for these tables.
+-- This schema is a foundation, not a production-ready authorization implementation.
